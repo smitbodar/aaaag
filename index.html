@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Flappy Fire Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+        body { font-family: Inter, sans-serif; background-color: #1f2937; }
+        .game-wrapper {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            padding: 1rem;
+        }
+        canvas {
+            border: 4px solid #fcd34d;
+            border-radius: 12px;
+            box-shadow: 0 10px 15px rgba(0, 0, 0, 0.5);
+            background: linear-gradient(to bottom, #7dd3fc, #3b82f6);
+            touch-action: manipulation;
+            max-width: 100%;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="game-wrapper">
+        <canvas id="gameCanvas" width="300" height="500"></canvas>
+    </div>
+
+    <script>
+        /* ------------------- CONSTANTS ------------------- */
+        const CANVAS = document.getElementById("gameCanvas");
+        const CTX = CANVAS.getContext("2d");
+
+        const GRAVITY = 0.45;
+        const JUMP_VELOCITY = -8;
+        const PIPE_SPEED = 1;
+        const PIPE_WIDTH = 50;       // Reduced width
+        const PIPE_GAP = 170;
+        const PIPE_INTERVAL = 180;
+        const GROUND_HEIGHT = 40;
+
+        /* ------------------- GAME STATE ------------------- */
+        let gameState = "ready";
+        let score = 0;
+
+        /* ------------------- ASSETS ------------------- */
+        const personImage = new Image();
+        personImage.src = "amitabh.jpg";
+
+        let jumpAudio = new Audio("aag.mp3");
+        let lossAudio = new Audio("mkb.mp3");
+
+        const fireImage = new Image();
+        fireImage.src = "fire.png";
+
+        /* ------------------- BIRD ------------------- */
+        const bird = {
+            x: 50,
+            y: CANVAS.height / 2,
+            size: 35,
+            velocity: 0,
+
+            get radius() { return this.size / 2; },
+
+            draw() {
+                CTX.drawImage(
+                    personImage,
+                    this.x - this.radius,
+                    this.y - this.radius,
+                    this.size,
+                    this.size
+                );
+            },
+
+            update() {
+                if (gameState === "playing") {
+                    this.velocity += GRAVITY;
+                    this.y += this.velocity;
+
+                    if (this.y + this.radius > CANVAS.height - GROUND_HEIGHT) {
+                        this.y = CANVAS.height - GROUND_HEIGHT - this.radius;
+                        setGameState("over");
+                    }
+
+                    if (this.y - this.radius < 0) {
+                        this.y = this.radius;
+                        this.velocity = 0;
+                    }
+                }
+            },
+
+            jump() {
+                if (gameState !== "over") {
+                    this.velocity = JUMP_VELOCITY;
+                    jumpAudio.currentTime = 0;
+                    jumpAudio.play().catch(() => {});
+
+                    if (gameState === "ready") setGameState("playing");
+                }
+            }
+        };
+
+        /* ------------------- FIRE OBSTACLES ------------------- */
+        let pipes = [];
+
+        function FirePipe(x) {
+            this.x = x;
+            this.scored = false;
+
+            const minHeight = 50;
+            const maxHeight = CANVAS.height - GROUND_HEIGHT - PIPE_GAP - minHeight;
+            this.topHeight = Math.floor(Math.random() * (maxHeight - minHeight + 1)) + minHeight;
+
+            this.update = () => {
+                if (gameState === "playing") {
+                    this.x -= PIPE_SPEED;
+
+                    if (this.x + PIPE_WIDTH < bird.x - bird.radius && !this.scored) {
+                        score++;
+                        this.scored = true;
+                    }
+                }
+            };
+
+            this.draw = () => {
+                // TOP fire - stretch from top to gap
+                drawFireSprite(this.x, 0, this.topHeight);
+                // BOTTOM fire - stretch from gap to ground
+                const bottomHeight = CANVAS.height - GROUND_HEIGHT - (this.topHeight + PIPE_GAP);
+                drawFireSprite(this.x, this.topHeight + PIPE_GAP, bottomHeight);
+            };
+
+            this.checkCollision = () => {
+                if (
+                    bird.x + bird.radius > this.x &&
+                    bird.x - bird.radius < this.x + PIPE_WIDTH
+                ) {
+                    if (bird.y - bird.radius < this.topHeight) return true;
+                    if (bird.y + bird.radius > this.topHeight + PIPE_GAP) return true;
+                }
+                return false;
+            };
+
+            this.isOffScreen = () => this.x + PIPE_WIDTH < 0;
+        }
+
+        // Draw fire image stretched to fill the space
+        function drawFireSprite(x, y, height) {
+            CTX.drawImage(fireImage, x, y, PIPE_WIDTH, height);
+        }
+
+        /* ------------------- GAME LOOP ------------------- */
+        function gameLoop() {
+            CTX.clearRect(0, 0, CANVAS.width, CANVAS.height);
+
+            if (gameState === "playing") {
+                if (!pipes.length || pipes[pipes.length - 1].x < CANVAS.width - PIPE_INTERVAL) {
+                    pipes.push(new FirePipe(CANVAS.width));
+                }
+
+                pipes.forEach(pipe => {
+                    pipe.update();
+                    pipe.draw();
+                    if (pipe.checkCollision()) setGameState("over");
+                });
+
+                pipes = pipes.filter(pipe => !pipe.isOffScreen());
+            }
+
+            drawGround();
+
+            if (gameState === "ready") drawMessage("Tap to Start");
+            if (gameState === "over") drawMessage("Game Over\nScore: " + score);
+
+            bird.update();
+            bird.draw();
+
+            drawScore();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        /* ------------------- DRAW HELPERS ------------------- */
+        function drawGround() {
+            CTX.fillStyle = "#d97706";
+            CTX.fillRect(0, CANVAS.height - GROUND_HEIGHT, CANVAS.width, GROUND_HEIGHT);
+        }
+
+        function drawMessage(text) {
+            CTX.fillStyle = "rgba(0, 0, 0, 0.6)";
+            CTX.fillRect(0, CANVAS.height / 3, CANVAS.width, CANVAS.height / 3);
+
+            CTX.fillStyle = "#fff";
+            CTX.font = "22px Inter";
+            CTX.textAlign = "center";
+
+            text.split("\n").forEach((line, i) => {
+                CTX.fillText(line, CANVAS.width / 2, CANVAS.height / 2 + i * 28);
+            });
+        }
+
+        function drawScore() {
+            CTX.fillStyle = "white";
+            CTX.strokeStyle = "black";
+            CTX.lineWidth = 2;
+            CTX.font = "24px Inter";
+            CTX.textAlign = "center";
+            CTX.strokeText("Score: " + score, CANVAS.width / 2, 30);
+            CTX.fillText("Score: " + score, CANVAS.width / 2, 30);
+        }
+
+        /* ------------------- GAME STATE ------------------- */
+        function setGameState(newState) {
+            if (gameState === newState) return;
+
+            gameState = newState;
+
+            if (newState === "over") {
+                lossAudio.currentTime = 0;
+                lossAudio.play().catch(() => {});
+            }
+        }
+
+        function resetGame() {
+            bird.y = CANVAS.height / 2;
+            bird.velocity = 0;
+            pipes = [];
+            score = 0;
+            gameState = "ready";
+        }
+
+        /* ------------------- INPUT ------------------- */
+        function handleInput() {
+            if (gameState === "ready" || gameState === "playing") bird.jump();
+            else if (gameState === "over") resetGame();
+        }
+
+        CANVAS.addEventListener("click", handleInput);
+        CANVAS.addEventListener("touchstart", e => { e.preventDefault(); handleInput(); });
+        window.addEventListener("keydown", e => { if (e.code === "Space") handleInput(); });
+
+        window.onload = gameLoop;
+    </script>
+</body>
+</html>
